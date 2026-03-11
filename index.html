@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PixelPerfect - Browser Photo Editor</title>
+    <style>
+        :root {
+            --primary: #4a90e2;
+            --bg: #1e1e1e;
+            --panel: #252525;
+            --text: #ffffff;
+            --border: #333;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* Sidebar Controls */
+        .controls {
+            width: 300px;
+            background-color: var(--panel);
+            border-right: 1px solid var(--border);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            overflow-y: auto;
+        }
+
+        .logo {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--primary);
+            margin-bottom: 10px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-group label {
+            font-size: 0.9rem;
+            color: #aaa;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+            accent-color: var(--primary);
+        }
+
+        .buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: 0.2s;
+        }
+
+        .btn-primary {
+            background-color: var(--primary);
+            color: white;
+        }
+
+        .btn-secondary {
+            background-color: #444;
+            color: white;
+        }
+
+        .btn-danger {
+            background-color: #e74c3c;
+            color: white;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        /* Main Preview Area */
+        .preview-area {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-image: 
+                linear-gradient(45deg, #2a2a2a 25%, transparent 25%), 
+                linear-gradient(-45deg, #2a2a2a 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #2a2a2a 75%), 
+                linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            padding: 20px;
+            position: relative;
+        }
+
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        .upload-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0,0,0,0.7);
+            z-index: 10;
+        }
+
+        .upload-btn {
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            background: var(--primary);
+            color: white;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        /* Hidden canvas for processing */
+        #processCanvas {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Sidebar -->
+    <div class="controls">
+        <div class="logo">PixelPerfect</div>
+        
+        <div class="control-group">
+            <label>Filters</label>
+            <input type="range" id="brightness" min="0" max="200" value="100">
+            <input type="range" id="contrast" min="0" max="200" value="100">
+            <input type="range" id="saturation" min="0" max="200" value="100">
+            <input type="range" id="blur" min="0" max="10" value="0">
+            <input type="range" id="sepia" min="0" max="100" value="0">
+            <input type="range" id="grayscale" min="0" max="100" value="0">
+        </div>
+
+        <div class="control-group">
+            <label>Transform</label>
+            <div class="buttons">
+                <button class="btn-secondary" id="rotateLeft">↺ Left</button>
+                <button class="btn-secondary" id="rotateRight">↻ Right</button>
+                <button class="btn-secondary" id="flipH">↔ Flip H</button>
+                <button class="btn-secondary" id="flipV">↕ Flip V</button>
+            </div>
+        </div>
+
+        <div class="buttons" style="grid-template-columns: 1fr;">
+            <button class="btn-danger" id="resetBtn">Reset All</button>
+            <button class="btn-primary" id="saveBtn">Download Image</button>
+        </div>
+    </div>
+
+    <!-- Main Area -->
+    <div class="preview-area">
+        <div class="upload-overlay" id="uploadOverlay">
+            <label for="uploadInput" class="upload-btn">Click to Upload Photo</label>
+            <input type="file" id="uploadInput" accept="image/*">
+        </div>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <script>
+        const uploadInput = document.getElementById('uploadInput');
+        const uploadOverlay = document.getElementById('uploadOverlay');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Filter Inputs
+        const inputs = {
+            brightness: document.getElementById('brightness'),
+            contrast: document.getElementById('contrast'),
+            saturation: document.getElementById('saturation'),
+            blur: document.getElementById('blur'),
+            sepia: document.getElementById('sepia'),
+            grayscale: document.getElementById('grayscale')
+        };
+
+        // Transform State
+        let rotate = 0;
+        let flipH = 1;
+        let flipV = 1;
+        let currentImage = null;
+
+        // 1. Handle Image Upload
+        uploadInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                currentImage = new Image();
+                currentImage.onload = () => {
+                    // Reset transforms on new image
+                    rotate = 0;
+                    flipH = 1;
+                    flipV = 1;
+                    resetFilters();
+                    
+                    // Hide overlay
+                    uploadOverlay.style.display = 'none';
+                    
+                    // Draw initial image
+                    drawImage();
+                }
+                currentImage.src = reader.result;
+            }
+            reader.readAsDataURL(file);
+        });
+
+        // 2. Draw Image with Filters and Transforms
+        function drawImage() {
+            if (!currentImage) return;
+
+            // Set canvas size to match image
+            canvas.width = currentImage.width;
+            canvas.height = currentImage.height;
+
+            // Save context state
+            ctx.save();
+
+            // Move to center of canvas for rotation/flip
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            
+            // Apply Rotation
+            ctx.rotate(rotate * Math.PI / 180);
+            
+            // Apply Flip
+            ctx.scale(flipH, flipV);
+
+            // Apply CSS Filters to Canvas Context
+            const filterString = `
+                brightness(${inputs.brightness.value}%) 
+                contrast(${inputs.contrast.value}%) 
+                saturate(${inputs.saturation.value}%) 
+                blur(${inputs.blur.value}px) 
+                sepia(${inputs.sepia.value}%) 
+                grayscale(${inputs.grayscale.value}%)
+            `;
+            ctx.filter = filterString;
+
+            // Draw image centered
+            ctx.drawImage(currentImage, -canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+
+            // Restore context
+            ctx.restore();
+        }
+
+        // 3. Event Listeners for Sliders
+        Object.keys(inputs).forEach(key => {
+            inputs[key].addEventListener('input', drawImage);
+        });
+
+        // 4. Transform Buttons
+        document.getElementById('rotateLeft').addEventListener('click', () => {
+            rotate -= 90;
+            drawImage();
+        });
+        document.getElementById('rotateRight').addEventListener('click', () => {
+            rotate += 90;
+            drawImage();
+        });
+        document.getElementById('flipH').addEventListener('click', () => {
+            flipH = flipH === 1 ? -1 : 1;
+            drawImage();
+        });
+        document.getElementById('flipV').addEventListener('click', () => {
+            flipV = flipV === 1 ? -1 : 1;
+            drawImage();
+        });
+
+        // 5. Reset Function
+        function resetFilters() {
+            inputs.brightness.value = 100;
+            inputs.contrast.value = 100;
+            inputs.saturation.value = 100;
+            inputs.blur.value = 0;
+            inputs.sepia.value = 0;
+            inputs.grayscale.value = 0;
+            drawImage();
+        }
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            resetFilters();
+            rotate = 0;
+            flipH = 1;
+            flipV = 1;
+            drawImage();
+        });
+
+        // 6. Save Function
+        document.getElementById('saveBtn').addEventListener('click', () => {
+            if (!currentImage) return;
+            
+            const link = document.createElement('a');
+            link.download = 'edited-image.png';
+            link.href = canvas.toDataURL();
+            link.click();
+        });
+
+    </script>
+</body>
+</html>
